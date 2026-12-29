@@ -13,7 +13,8 @@ main{max-width:700px;margin:auto}.top{display:flex;justify-content:space-between
 h1{font-size:24px;margin:0}.sub{color:#9eacc0;font-size:13px;margin-top:4px}
 button,input,select{font:inherit}button{border:0;border-radius:10px;padding:10px 13px;background:#293950;color:#edf2f8;font-weight:650;cursor:pointer}
 .primary{background:#4b8be8;color:#fff}.panel{background:#151f30;border:1px solid #28364a;border-radius:17px;padding:15px;margin-bottom:13px}
-.monthbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}.monthbar h2{font-size:19px;margin:0}
+.monthbar{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px}.monthbar h2{font-size:19px;margin:0;text-align:center}.view-switch{display:flex;gap:6px;margin-bottom:12px}.view-switch button{flex:1;background:#101a29;color:#aebbd0;border:1px solid #34445b}.view-switch button.active{background:#4b8be8;color:#fff;border-color:#4b8be8}
+.week-scroll{overflow-x:auto;padding-bottom:5px}.week-board{min-width:760px;display:grid;grid-template-columns:48px repeat(7,minmax(95px,1fr));border:1px solid #2a384c;border-radius:12px;overflow:hidden}.week-corner,.week-day-head{background:#18263a;border-bottom:1px solid #34445b;padding:9px 4px;text-align:center;font-size:12px;color:#b8c7dc}.week-day-head{border-left:1px solid #34445b;cursor:pointer}.week-day-head strong{display:block;color:#f0f4fa;font-size:14px;margin-top:3px}.week-day-head.today strong{color:#8bc5ff}.week-time-rail{height:720px}.week-time{height:48px;padding:3px 5px 0 0;text-align:right;color:#91a0b5;font-size:10px;border-bottom:1px solid #29384d}.week-lane{height:720px;position:relative;border-left:1px solid #34445b;background:repeating-linear-gradient(to bottom,transparent 0,transparent 47px,#29384d 47px,#29384d 48px)}.week-block{position:absolute;left:4px;right:4px;border-radius:7px;padding:7px 5px;font-size:11px;font-weight:750;line-height:1.45;overflow:hidden;cursor:pointer;box-shadow:0 2px 7px #0002}.week-block.open{background:#24639a;color:#e8f4ff;border:1px solid #4d9bd7}.week-block.close{background:#9a5d25;color:#fff0d9;border:1px solid #d58c49}.week-off{margin:4px 3px 0;background:#293344;color:#c8d3e1;border-radius:6px;padding:5px 2px;text-align:center;font-size:10px;font-weight:700}.week-empty{color:#62738a;font-size:10px;text-align:center;padding-top:8px}.week-foot{font-size:11px;color:#91a0b5;margin-top:8px}
 .calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}.dow{text-align:center;color:#91a0b5;font-size:12px;padding:5px 0}
 .day{min-height:64px;border:1px solid #2a384c;background:#111a29;border-radius:9px;padding:6px 4px;text-align:left;color:#eaf0f7;display:flex;flex-direction:column;gap:7px}
 .day.empty{visibility:hidden}.day .num{font-size:12px;color:#aebbd0}.tag{font-size:10px;text-align:center;border-radius:6px;padding:4px 1px;font-weight:750}
@@ -37,7 +38,9 @@ footer{text-align:center;color:#77869b;font-size:11px;margin-top:15px}
 </header>
 <section class="panel">
  <div class="monthbar"><button id="prev">이전</button><h2 id="monthTitle"></h2><button id="next">다음</button></div>
+ <div class="view-switch"><button id="monthMode" class="active">월간 보기</button><button id="weekMode">주간 보기</button></div>
  <div class="calendar" id="calendar"></div>
+ <div id="weekView" style="display:none"></div>
  <div class="legend"><span>🔵 오픈</span><span>🟠 마감</span><span>⚪ 휴무</span></div>
  <div class="status" id="loadStatus">일정을 불러오는 중...</div>
 </section>
@@ -61,13 +64,24 @@ footer{text-align:center;color:#77869b;font-size:11px;margin-top:15px}
 const SUPABASE_URL = "https://gtzyjfxtqkhluhtkrcyz.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_XODAjjp8i8_OFtuLYobliA_C6T54lT6";
 const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
-let shifts={}, view=new Date(2027,0,1), selected="2026-12-30", currentUser=null;
+let shifts={}, view=new Date(2027,0,1), selected="2026-12-30", currentUser=null, viewMode="month";
 const names={open:"오픈조",close:"마감조",off:"휴무"};
 const times={open:"09:30 ~ 18:30",close:"13:30 ~ 22:30",off:"근무 없음"};
 const breaks={open:"점심 11:30~13:00 · 저녁 16:30~18:00",close:"저녁 16:30~18:00 · 추가 휴게 19:30~21:00",off:"해당 없음"};
 function key(y,m,d){return `${y}-${String(m+1).padStart(2,"0")}-${String(d).padStart(2,"0")}`}
 function setStatus(msg){document.getElementById("loadStatus").textContent=msg}
 function render(){
+ const cal=document.getElementById("calendar"),week=document.getElementById("weekView");
+ document.getElementById("monthMode").classList.toggle("active",viewMode==="month");
+ document.getElementById("weekMode").classList.toggle("active",viewMode==="week");
+ cal.style.display=viewMode==="month"?"grid":"none";
+ week.style.display=viewMode==="week"?"block":"none";
+ if(viewMode==="month") renderMonth(); else renderWeek();
+ renderDetail();
+ document.getElementById("editDate").value=selected;
+ document.getElementById("editShift").value=shifts[selected]||"open";
+}
+function renderMonth(){
  const y=view.getFullYear(),m=view.getMonth();document.getElementById("monthTitle").textContent=`${y}년 ${m+1}월`;
  const cal=document.getElementById("calendar");cal.innerHTML="";
  ["일","월","화","수","목","금","토"].forEach(x=>{const e=document.createElement("div");e.className="dow";e.textContent=x;cal.append(e)});
@@ -77,11 +91,40 @@ function render(){
   const n=document.createElement("span");n.className="num";n.textContent=d;e.append(n);
   if(s){const t=document.createElement("span");t.className="tag "+s;t.textContent=s==="open"?"오픈":s==="close"?"마감":"휴무";e.append(t)}
   e.onclick=()=>{selected=k;render()};cal.append(e)}
+}
+function dateKey(d){return key(d.getFullYear(),d.getMonth(),d.getDate())}
+function startOfWeek(d){const x=new Date(d.getFullYear(),d.getMonth(),d.getDate());x.setDate(x.getDate()-((x.getDay()+6)%7));return x}
+function renderWeek(){
+ const start=startOfWeek(new Date(selected+"T00:00:00"));
+ const end=new Date(start);end.setDate(start.getDate()+6);
+ const fmt=d=>`${d.getMonth()+1}/${d.getDate()}`;
+ document.getElementById("monthTitle").textContent=`${start.getFullYear()}년 ${fmt(start)} ~ ${fmt(end)}`;
+ const board=document.createElement("div");board.className="week-board";
+ const corner=document.createElement("div");corner.className="week-corner";corner.textContent="시간";board.append(corner);
+ const days=[];for(let i=0;i<7;i++){const d=new Date(start);d.setDate(start.getDate()+i);days.push(d);const h=document.createElement("div");h.className="week-day-head"+(dateKey(d)===dateKey(new Date())?" today":"");h.innerHTML=`${["월","화","수","목","금","토","일"][i]}<strong>${fmt(d)}</strong>`;h.onclick=()=>{selected=dateKey(d);render()};board.append(h)}
+ const rail=document.createElement("div");rail.className="week-time-rail";for(let hour=8;hour<23;hour++){const label=document.createElement("div");label.className="week-time";label.textContent=`${String(hour).padStart(2,"0")}:00`;rail.append(label)}board.append(rail);
+ for(let i=0;i<7;i++){const lane=document.createElement("div");lane.className="week-lane";lane.dataset.day=String(i);board.append(lane)}
+ // Each day lane spans 15 hours (08:00–23:00); place a single uninterrupted shift block.
+ const lanes=board.querySelectorAll(".week-lane");
+ days.forEach((d,i)=>{
+  const lane=lanes[i],k=dateKey(d),shift=shifts[k];
+  if(!shift){const empty=document.createElement("div");empty.className="week-empty";empty.textContent="—";lane.append(empty);return}
+  if(shift==="off"){const off=document.createElement("div");off.className="week-off";off.textContent="휴무";lane.append(off);return}
+  const startMinutes=shift==="open"?9*60+30:13*60+30;
+  const endMinutes=shift==="open"?18*60+30:22*60+30;
+  const block=document.createElement("div");block.className="week-block "+shift;
+  block.style.top=((startMinutes-8*60)/60*48)+"px";
+  block.style.height=((endMinutes-startMinutes)/60*48)+"px";
+  block.innerHTML=`${shift==="open"?"오픈조":"마감조"}<br>${shift==="open"?"09:30–18:30":"13:30–22:30"}`;
+  block.title="눌러서 해당 날짜 선택";block.onclick=()=>{selected=k;render()};lane.append(block);
+ });
+ const wrap=document.createElement("div");wrap.className="week-scroll";wrap.append(board);document.getElementById("weekView").innerHTML="";document.getElementById("weekView").append(wrap);
+ const foot=document.createElement("div");foot.className="week-foot";foot.textContent="근무시간은 휴게시간 구분 없이 연속된 블록으로 표시됩니다.";document.getElementById("weekView").append(foot);
+}
+function renderDetail(){
  const d=new Date(selected+"T00:00:00"),s=shifts[selected];
  document.getElementById("detail").innerHTML=`<h3>${d.getFullYear()}년 ${d.getMonth()+1}월 ${d.getDate()}일 (${["일","월","화","수","목","금","토"][d.getDay()]})</h3>`+
- (s?`<div class="grid"><div class="info"><div class="label">근무 유형</div><div class="value">${names[s]}</div></div><div class="info"><div class="label">근무 시간</div><div class="value">${times[s]}</div></div></div><p class="note">${breaks[s]}<br>휴게시간은 기준표에 따라 각 30분씩 적용됩니다.</p>`:`<div class="info"><div class="value">등록된 일정이 없습니다.</div><div class="label">아직 일정이 입력되지 않은 날짜입니다.</div></div>`);
- document.getElementById("editDate").value=selected;
- document.getElementById("editShift").value=s||"open";
+ (s?`<div class="grid"><div class="info"><div class="label">근무 유형</div><div class="value">${names[s]}</div></div><div class="info"><div class="label">근무 시간</div><div class="value">${times[s]}</div></div></div>`:`<div class="info"><div class="value">등록된 일정이 없습니다.</div><div class="label">아직 일정이 입력되지 않은 날짜입니다.</div></div>`);
 }
 async function loadShifts(){
  setStatus("일정을 불러오는 중...");
@@ -96,8 +139,14 @@ function updateAuthUI(){
  document.getElementById("authStatus").textContent=currentUser?"관리자 계정으로 로그인되어 있습니다.":"관리자 계정으로 로그인하면 일정을 수정할 수 있어.";
  document.getElementById("loginToggle").textContent=currentUser?"관리자 로그아웃":"관리자 로그인";
 }
-document.getElementById("prev").onclick=()=>{view=new Date(view.getFullYear(),view.getMonth()-1,1);render()};
-document.getElementById("next").onclick=()=>{view=new Date(view.getFullYear(),view.getMonth()+1,1);render()};
+document.getElementById("prev").onclick=()=>{
+ if(viewMode==="month"){view=new Date(view.getFullYear(),view.getMonth()-1,1)}
+ else{const d=new Date(selected+"T00:00:00");d.setDate(d.getDate()-7);selected=dateKey(d)}render()};
+document.getElementById("next").onclick=()=>{
+ if(viewMode==="month"){view=new Date(view.getFullYear(),view.getMonth()+1,1)}
+ else{const d=new Date(selected+"T00:00:00");d.setDate(d.getDate()+7);selected=dateKey(d)}render()};
+document.getElementById("monthMode").onclick=()=>{viewMode="month";const d=new Date(selected+"T00:00:00");view=new Date(d.getFullYear(),d.getMonth(),1);render()};
+document.getElementById("weekMode").onclick=()=>{viewMode="week";render()};
 document.getElementById("loginToggle").onclick=()=>{document.getElementById("adminPanel").classList.toggle("show")};
 document.getElementById("login").onclick=async()=>{
  const email=document.getElementById("email").value.trim(),password=document.getElementById("password").value;
