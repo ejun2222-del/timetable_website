@@ -27,6 +27,115 @@ input,select{width:100%;margin-top:5px;background:#0f1928;border:1px solid #3444
 .fields{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:10px 0}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 .status{font-size:12px;color:#aebbd0;margin-top:8px;min-height:18px}.loginrow{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
 footer{text-align:center;color:#77869b;font-size:11px;margin-top:15px}
+.top-buttons{
+ display:flex;
+ gap:7px;
+ align-items:center;
+}
+
+.bus-modal{
+ display:none;
+ position:fixed;
+ inset:0;
+ z-index:1000;
+ background:#000a;
+ padding:20px 12px;
+ align-items:center;
+ justify-content:center;
+}
+
+.bus-modal.show{
+ display:flex;
+}
+
+.bus-content{
+ width:100%;
+ max-width:440px;
+ max-height:85vh;
+ overflow-y:auto;
+ background:#151f30;
+ border:1px solid #34445b;
+ border-radius:17px;
+ padding:18px;
+ box-shadow:0 15px 50px #0008;
+}
+
+.bus-header{
+ display:flex;
+ justify-content:space-between;
+ align-items:center;
+ margin-bottom:15px;
+}
+
+.bus-header h2{
+ font-size:19px;
+ margin:0;
+}
+
+.bus-tabs{
+ display:flex;
+ gap:7px;
+ margin-bottom:13px;
+}
+
+.bus-tabs button{
+ flex:1;
+ background:#101a29;
+ color:#aebbd0;
+}
+
+.bus-tabs button.active{
+ background:#4b8be8;
+ color:white;
+}
+
+.bus-section{
+ background:#101a29;
+ border-radius:12px;
+ padding:12px;
+ margin-top:10px;
+}
+
+.bus-section h3{
+ font-size:15px;
+ margin:0 0 10px;
+}
+
+.bus-row{
+ display:flex;
+ justify-content:space-between;
+ gap:8px;
+ padding:10px 0;
+ border-bottom:1px solid #29384d;
+ font-size:13px;
+}
+
+.bus-row:last-child{
+ border-bottom:0;
+}
+
+.bus-time{
+ font-weight:750;
+ color:#8bc5ff;
+ white-space:nowrap;
+}
+
+.bus-note{
+ color:#91a0b5;
+ font-size:11px;
+ line-height:1.6;
+ margin-top:13px;
+}
+
+.bus-close{
+ background:#293950;
+ padding:7px 11px;
+}
+
+@media(max-width:420px){
+ .top-buttons{gap:5px}
+ .top-buttons button{padding:9px 8px;font-size:12px}
+}
 @media(max-width:420px){.day{min-height:57px}.panel{padding:12px}.tag{font-size:9px}}
 </style>
 </head>
@@ -34,7 +143,10 @@ footer{text-align:center;color:#77869b;font-size:11px;margin-top:15px}
 <main>
 <header class="top">
  <div><h1>근무 일정</h1><div class="sub">김연경 · C조</div></div>
+<div class="top-buttons">
+ <button id="busToggle" class="primary">🚌 버스·셔틀</button>
  <button id="loginToggle">관리자 로그인</button>
+</div>
 </header>
 <section class="panel">
  <div class="monthbar"><button id="prev">이전</button><h2 id="monthTitle"></h2><button id="next">다음</button></div>
@@ -45,6 +157,25 @@ footer{text-align:center;color:#77869b;font-size:11px;margin-top:15px}
  <div class="status" id="loadStatus">일정을 불러오는 중...</div>
 </section>
 <section class="panel detail" id="detail"></section>
+ <div class="bus-modal" id="busModal">
+ <div class="bus-content">
+  <div class="bus-header">
+   <h2>🚌 버스 · 셔틀 시간표</h2>
+   <button class="bus-close" id="busClose">✕</button>
+  </div>
+
+  <div class="bus-tabs">
+   <button class="active" data-direction="go">출근</button>
+   <button data-direction="return">퇴근</button>
+  </div>
+
+  <div id="busSchedule"></div>
+
+  <div class="bus-note">
+   ※ 버스 출발 및 도착 시간은 교통 상황 등에 따라 달라질 수 있습니다.
+  </div>
+ </div>
+</div>
 <section class="panel admin" id="adminPanel">
  <h3 style="margin:0">관리자 일정 편집</h3>
  <div class="muted" id="authStatus">관리자 계정으로 로그인하면 일정을 수정할 수 있어.</div>
@@ -171,5 +302,106 @@ document.getElementById("editDate").onchange=e=>{selected=e.target.value;render(
 db.auth.getSession().then(({data})=>{currentUser=data.session?.user||null;updateAuthUI()});
 db.channel("schedule-changes").on("postgres_changes",{event:"*",schema:"public",table:"work_shifts"},()=>loadShifts()).subscribe();
 render();loadShifts();
+ const busData = {
+ go: [
+  {
+   title:"통근 버스",
+   rows:[
+    ["양산역","08:35","리조트","09:10"],
+    ["양산역","12:50","리조트","13:30"]
+   ]
+  },
+  {
+   title:"1000번 버스 · 양산역 환승센터 1번 승강장",
+   rows:[
+    ["양산역","07:00","리조트","07:40"],
+    ["양산역","10:00","리조트","10:40"],
+    ["양산역","14:30","리조트","15:10"],
+    ["양산역","17:30","리조트","18:10"]
+   ]
+  }
+ ],
+ return: [
+  {
+   title:"통근 버스",
+   rows:[
+    ["리조트","19:00","양산역","19:45"],
+    ["리조트","22:40","양산역","23:18"]
+   ]
+  },
+  {
+   title:"1000번 버스",
+   rows:[
+    ["리조트","08:17","양산역","09:00"],
+    ["리조트","11:17","양산역","11:55"],
+    ["리조트","15:47","양산역","16:25"],
+    ["리조트","18:45","양산역","19:20"]
+   ]
+  }
+ ]
+};
+
+let busDirection="go";
+
+function renderBusSchedule(){
+ const container=document.getElementById("busSchedule");
+ container.innerHTML="";
+
+ busData[busDirection].forEach(section=>{
+  const box=document.createElement("div");
+  box.className="bus-section";
+
+  const title=document.createElement("h3");
+  title.textContent=section.title;
+  box.append(title);
+
+  section.rows.forEach(row=>{
+   const line=document.createElement("div");
+   line.className="bus-row";
+
+   const departure=document.createElement("span");
+   departure.textContent=row[0]+" "+row[1];
+
+   const arrow=document.createElement("span");
+   arrow.textContent="→";
+   arrow.style.color="#91a0b5";
+
+   const arrival=document.createElement("span");
+   arrival.className="bus-time";
+   arrival.textContent=row[2]+" "+row[3];
+
+   line.append(departure,arrow,arrival);
+   box.append(line);
+  });
+
+  container.append(box);
+ });
+}
+
+document.getElementById("busToggle").onclick=()=>{
+ document.getElementById("busModal").classList.add("show");
+ renderBusSchedule();
+};
+
+document.getElementById("busClose").onclick=()=>{
+ document.getElementById("busModal").classList.remove("show");
+};
+
+document.getElementById("busModal").onclick=e=>{
+ if(e.target.id==="busModal"){
+  e.currentTarget.classList.remove("show");
+ }
+};
+
+document.querySelectorAll(".bus-tabs button").forEach(button=>{
+ button.onclick=()=>{
+  busDirection=button.dataset.direction;
+
+  document.querySelectorAll(".bus-tabs button")
+   .forEach(b=>b.classList.toggle("active",b===button));
+
+  renderBusSchedule();
+ };
+});
 </script>
 </body></html>
