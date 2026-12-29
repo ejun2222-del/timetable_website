@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#101827">
+<title>김연경 근무 일정</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root{font-family:system-ui,-apple-system,"Noto Sans KR",sans-serif;color:#edf2f8;background:#0b1220}
+*{box-sizing:border-box}body{margin:0;padding:20px 12px 42px;background:linear-gradient(160deg,#101b2d,#0b1220 60%);min-height:100vh}
+main{max-width:700px;margin:auto}.top{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:18px}
+h1{font-size:24px;margin:0}.sub{color:#9eacc0;font-size:13px;margin-top:4px}
+button,input,select{font:inherit}button{border:0;border-radius:10px;padding:10px 13px;background:#293950;color:#edf2f8;font-weight:650;cursor:pointer}
+.primary{background:#4b8be8;color:#fff}.panel{background:#151f30;border:1px solid #28364a;border-radius:17px;padding:15px;margin-bottom:13px}
+.monthbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}.monthbar h2{font-size:19px;margin:0}
+.calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}.dow{text-align:center;color:#91a0b5;font-size:12px;padding:5px 0}
+.day{min-height:64px;border:1px solid #2a384c;background:#111a29;border-radius:9px;padding:6px 4px;text-align:left;color:#eaf0f7;display:flex;flex-direction:column;gap:7px}
+.day.empty{visibility:hidden}.day .num{font-size:12px;color:#aebbd0}.tag{font-size:10px;text-align:center;border-radius:6px;padding:4px 1px;font-weight:750}
+.open{background:#173b60;color:#8bc5ff}.close{background:#49351c;color:#ffd08a}.off{background:#293344;color:#bac5d4}.selected{outline:2px solid #77aaff}
+.legend{display:flex;gap:12px;color:#aebbd0;font-size:12px;margin-top:12px}
+.detail h3{font-size:16px;margin:0 0 12px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.info{background:#101a29;border-radius:10px;padding:11px}.label{font-size:11px;color:#91a0b5;margin-bottom:4px}.value{font-size:14px;font-weight:700}
+.note,.muted{font-size:12px;color:#9eacc0;line-height:1.6}.admin{display:none}.admin.show{display:block}
+input,select{width:100%;margin-top:5px;background:#0f1928;border:1px solid #34445b;color:#edf2f8;border-radius:9px;padding:10px}
+.fields{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:10px 0}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.status{font-size:12px;color:#aebbd0;margin-top:8px;min-height:18px}.loginrow{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+footer{text-align:center;color:#77869b;font-size:11px;margin-top:15px}
+@media(max-width:420px){.day{min-height:57px}.panel{padding:12px}.tag{font-size:9px}}
+</style>
+</head>
+<body>
+<main>
+<header class="top">
+ <div><h1>근무 일정</h1><div class="sub">김연경 · C조</div></div>
+ <button id="loginToggle">관리자 로그인</button>
+</header>
+<section class="panel">
+ <div class="monthbar"><button id="prev">이전</button><h2 id="monthTitle"></h2><button id="next">다음</button></div>
+ <div class="calendar" id="calendar"></div>
+ <div class="legend"><span>🔵 오픈</span><span>🟠 마감</span><span>⚪ 휴무</span></div>
+ <div class="status" id="loadStatus">일정을 불러오는 중...</div>
+</section>
+<section class="panel detail" id="detail"></section>
+<section class="panel admin" id="adminPanel">
+ <h3 style="margin:0">관리자 일정 편집</h3>
+ <div class="muted" id="authStatus">관리자 계정으로 로그인하면 일정을 수정할 수 있어.</div>
+ <div id="loginFields">
+  <div class="loginrow"><label class="muted">이메일<input id="email" type="email" autocomplete="username"></label><label class="muted">비밀번호<input id="password" type="password" autocomplete="current-password"></label></div>
+  <div class="actions"><button class="primary" id="login">로그인</button><button id="logout" style="display:none">로그아웃</button></div>
+ </div>
+ <div id="editFields" style="display:none">
+  <div class="fields"><label class="muted">날짜<input type="date" id="editDate"></label><label class="muted">근무 유형<select id="editShift"><option value="open">오픈조</option><option value="close">마감조</option><option value="off">휴무</option></select></label></div>
+  <div class="actions"><button class="primary" id="save">일정 저장</button><button id="remove">일정 삭제</button></div>
+ </div>
+ <div class="status" id="editStatus"></div>
+</section>
+<footer>일정은 온라인 데이터베이스에서 불러옵니다.</footer>
+</main>
+<script>
+const SUPABASE_URL = "https://gtzyjfxtqkhluhtkrcyz.supabase.co";
+const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_XODAjjp8i8_OFtuLYobliA_C6T54lT6";
+const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+let shifts={}, view=new Date(2027,0,1), selected="2026-12-30", currentUser=null;
+const names={open:"오픈조",close:"마감조",off:"휴무"};
+const times={open:"09:30 ~ 18:30",close:"13:30 ~ 22:30",off:"근무 없음"};
+const breaks={open:"점심 11:30~13:00 · 저녁 16:30~18:00",close:"저녁 16:30~18:00 · 추가 휴게 19:30~21:00",off:"해당 없음"};
+function key(y,m,d){return `${y}-${String(m+1).padStart(2,"0")}-${String(d).padStart(2,"0")}`}
+function setStatus(msg){document.getElementById("loadStatus").textContent=msg}
+function render(){
+ const y=view.getFullYear(),m=view.getMonth();document.getElementById("monthTitle").textContent=`${y}년 ${m+1}월`;
+ const cal=document.getElementById("calendar");cal.innerHTML="";
+ ["일","월","화","수","목","금","토"].forEach(x=>{const e=document.createElement("div");e.className="dow";e.textContent=x;cal.append(e)});
+ const first=new Date(y,m,1).getDay(),count=new Date(y,m+1,0).getDate();
+ for(let i=0;i<first;i++){const e=document.createElement("div");e.className="day empty";cal.append(e)}
+ for(let d=1;d<=count;d++){const k=key(y,m,d),s=shifts[k],e=document.createElement("button");e.className="day"+(k===selected?" selected":"");
+  const n=document.createElement("span");n.className="num";n.textContent=d;e.append(n);
+  if(s){const t=document.createElement("span");t.className="tag "+s;t.textContent=s==="open"?"오픈":s==="close"?"마감":"휴무";e.append(t)}
+  e.onclick=()=>{selected=k;render()};cal.append(e)}
+ const d=new Date(selected+"T00:00:00"),s=shifts[selected];
+ document.getElementById("detail").innerHTML=`<h3>${d.getFullYear()}년 ${d.getMonth()+1}월 ${d.getDate()}일 (${["일","월","화","수","목","금","토"][d.getDay()]})</h3>`+
+ (s?`<div class="grid"><div class="info"><div class="label">근무 유형</div><div class="value">${names[s]}</div></div><div class="info"><div class="label">근무 시간</div><div class="value">${times[s]}</div></div></div><p class="note">${breaks[s]}<br>휴게시간은 기준표에 따라 각 30분씩 적용됩니다.</p>`:`<div class="info"><div class="value">등록된 일정이 없습니다.</div><div class="label">아직 일정이 입력되지 않은 날짜입니다.</div></div>`);
+ document.getElementById("editDate").value=selected;
+ document.getElementById("editShift").value=s||"open";
+}
+async function loadShifts(){
+ setStatus("일정을 불러오는 중...");
+ const {data,error}=await db.from("work_shifts").select("work_date,shift").order("work_date");
+ if(error){setStatus("불러오기 오류: "+error.message);return}
+ shifts={};data.forEach(r=>shifts[r.work_date]=r.shift);render();setStatus("최신 일정이 반영됐습니다.");
+}
+function updateAuthUI(){
+ document.getElementById("loginFields").style.display=currentUser?"none":"block";
+ document.getElementById("editFields").style.display=currentUser?"block":"none";
+ document.getElementById("logout").style.display=currentUser?"inline-block":"none";
+ document.getElementById("authStatus").textContent=currentUser?"관리자 계정으로 로그인되어 있습니다.":"관리자 계정으로 로그인하면 일정을 수정할 수 있어.";
+ document.getElementById("loginToggle").textContent=currentUser?"관리자 로그아웃":"관리자 로그인";
+}
+document.getElementById("prev").onclick=()=>{view=new Date(view.getFullYear(),view.getMonth()-1,1);render()};
+document.getElementById("next").onclick=()=>{view=new Date(view.getFullYear(),view.getMonth()+1,1);render()};
+document.getElementById("loginToggle").onclick=()=>{document.getElementById("adminPanel").classList.toggle("show")};
+document.getElementById("login").onclick=async()=>{
+ const email=document.getElementById("email").value.trim(),password=document.getElementById("password").value;
+ const {data,error}=await db.auth.signInWithPassword({email,password});
+ document.getElementById("editStatus").textContent=error?error.message:"로그인 성공";
+ if(!error){currentUser=data.user;updateAuthUI()}
+};
+document.getElementById("logout").onclick=async()=>{await db.auth.signOut();currentUser=null;updateAuthUI();document.getElementById("editStatus").textContent="로그아웃했습니다."};
+document.getElementById("save").onclick=async()=>{
+ const date=document.getElementById("editDate").value,shift=document.getElementById("editShift").value;if(!date)return;
+ const {error}=await db.from("work_shifts").upsert({work_date:date,shift},{onConflict:"work_date"});
+ document.getElementById("editStatus").textContent=error?"저장 실패: "+error.message:"저장 완료";
+ if(!error){selected=date;view=new Date(date+"T00:00:00");await loadShifts()}
+};
+document.getElementById("remove").onclick=async()=>{
+ const date=document.getElementById("editDate").value;if(!date)return;
+ const {error}=await db.from("work_shifts").delete().eq("work_date",date);
+ document.getElementById("editStatus").textContent=error?"삭제 실패: "+error.message:"삭제 완료";
+ if(!error)await loadShifts()
+};
+document.getElementById("editDate").onchange=e=>{selected=e.target.value;render()};
+db.auth.getSession().then(({data})=>{currentUser=data.session?.user||null;updateAuthUI()});
+db.channel("schedule-changes").on("postgres_changes",{event:"*",schema:"public",table:"work_shifts"},()=>loadShifts()).subscribe();
+render();loadShifts();
+</script>
+</body></html>
